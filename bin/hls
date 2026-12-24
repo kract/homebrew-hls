@@ -2,9 +2,11 @@
 # frozen_string_literal: true
 
 require 'optparse'
+require 'fileutils'
 require 'find'
+require 'shellwords'
 
-# HLS変換ツール
+# HLS conversion tool
 class HLSConverter
   DEFAULT_HLS_TIME = 1
   DEFAULT_PLAYLIST_TYPE = 'vod'
@@ -28,7 +30,7 @@ class HLSConverter
     parse_options(args)
 
     if ARGV.empty?
-      puts 'エラー: 入力ファイルまたはディレクトリを指定してください'
+      puts 'Error: Please specify an input file or directory'
       puts
       puts @opt_parser
       exit 1
@@ -36,12 +38,14 @@ class HLSConverter
 
     input_path = ARGV[0]
     unless File.exist?(input_path)
-      puts "エラー: パスが見つかりません: #{input_path}"
+      puts "Error: Path not found: #{input_path}"
       exit 1
     end
 
     if File.directory?(input_path)
       process_directory(input_path)
+    elsif @options[:batch]
+      process_directory(File.dirname(input_path))
     else
       execute_ffmpeg(input_path)
     end
@@ -51,46 +55,46 @@ class HLSConverter
 
   def parse_options(args)
     @opt_parser = OptionParser.new do |opts|
-      opts.banner = "使用方法: hls [オプション] 入力ファイル/ディレクトリ\n\n"
-      opts.banner += "HLS形式への動画変換ツール\n\n"
+      opts.banner = "Usage: hls [options] INPUT_FILE_OR_DIRECTORY\n\n"
+      opts.banner += "Video converter for HLS format\n\n"
 
-      opts.on('-o', '--output OUTPUT', '出力するm3u8ファイル名 (デフォルト: 入力ファイル名.m3u8)') do |v|
+      opts.on('-o', '--output OUTPUT', 'Output m3u8 filename (default: <input name>.m3u8)') do |v|
         @options[:output] = v
       end
 
-      opts.on('-d', '--output-dir DIR', '出力先ディレクトリ (バッチ処理時)') do |v|
+      opts.on('-d', '--output-dir DIR', 'Output directory (for batch processing)') do |v|
         @options[:output_dir] = v
       end
 
-      opts.on('-b', '--batch', '同一ディレクトリ内の動画ファイルを一括処理') do
+      opts.on('-b', '--batch', 'Process all video files in the same directory as the input file') do
         @options[:batch] = true
       end
 
-      opts.on('-r', '--recursive', 'サブディレクトリも再帰的に処理 (-bと併用)') do
+      opts.on('-r', '--recursive', 'Also process subdirectories recursively (for batch processing)') do
         @options[:recursive] = true
       end
 
-      opts.on('-t', '--hls-time SECONDS', Integer, "セグメントの長さ (秒) (デフォルト: #{DEFAULT_HLS_TIME})") do |v|
+      opts.on('-t', '--hls-time SECONDS', Integer, "Segment length in seconds (default: #{DEFAULT_HLS_TIME})") do |v|
         @options[:hls_time] = v
       end
 
-      opts.on('-p', '--playlist-type TYPE', String, "プレイリストタイプ (vod/event) (デフォルト: #{DEFAULT_PLAYLIST_TYPE})") do |v|
+      opts.on('-p', '--playlist-type TYPE', String, "Playlist type (vod/event) (default: #{DEFAULT_PLAYLIST_TYPE})") do |v|
         @options[:playlist_type] = v
       end
 
-      opts.on('-s', '--segment-filename PATTERN', String, 'セグメントファイル名のパターン (例: segment%03d.ts)') do |v|
+      opts.on('-s', '--segment-filename PATTERN', String, 'Segment filename pattern (e.g. segment%03d.ts)') do |v|
         @options[:segment_filename] = v
       end
 
-      opts.on('-v', '--video-codec CODEC', String, 'ビデオコーデック (デフォルト: copy)') do |v|
+      opts.on('-v', '--video-codec CODEC', String, 'Video codec (default: copy)') do |v|
         @options[:video_codec] = v
       end
 
-      opts.on('-a', '--audio-codec CODEC', String, 'オーディオコーデック (デフォルト: copy)') do |v|
+      opts.on('-a', '--audio-codec CODEC', String, 'Audio codec (default: copy)') do |v|
         @options[:audio_codec] = v
       end
 
-      opts.on('-h', '--help', 'このヘルプを表示') do
+      opts.on('-h', '--help', 'Show this help') do
         puts opts
         exit
       end
@@ -103,30 +107,31 @@ class HLSConverter
     video_files = find_video_files(dir_path)
 
     if video_files.empty?
-      puts "エラー: ディレクトリ内に動画ファイルが見つかりません: #{dir_path}"
+      puts "Error: No video files found in directory: #{dir_path}"
       exit 1
     end
 
-    puts "#{video_files.size}個の動画ファイルを処理します"
+    puts "Processing #{video_files.size} video file(s)"
     puts
 
     success_count = 0
     fail_count = 0
 
     video_files.each_with_index do |file, index|
-      puts "[#{index + 1}/#{video_files.size}] 処理中: #{file}"
+      puts "[#{index + 1}/#{video_files.size}] Processing: #{file}"
       begin
         execute_ffmpeg(file, batch_mode: true)
         success_count += 1
       rescue StandardError => e
-        puts "エラー: #{file} の処理に失敗しました: #{e.message}"
+        puts "Error: Failed to process #{file}: #{e.message}"
         fail_count += 1
       end
       puts
     end
 
     puts "=" * 50
-    puts "処理完了: 成功 #{success_count}件, 失敗 #{fail_count}件"
+    puts "Done: #{success_count} succeeded, #{fail_count} failed"
+    exit 1 if fail_count.positive?
   end
 
   def find_video_files(dir_path)
@@ -137,7 +142,8 @@ class HLSConverter
         files << path if File.file?(path) && video_file?(path)
       end
     else
-      Dir.glob(File.join(dir_path, '*')).each do |path|
+      Dir.glob('*', base: dir_path).each do |name|
+        path = File.join(dir_path, name)
         files << path if File.file?(path) && video_file?(path)
       end
     end
@@ -153,26 +159,24 @@ class HLSConverter
     output_file = generate_output_path(input_file, batch_mode)
     segment_file = generate_segment_path(output_file)
 
-    # 出力ディレクトリを作成
-    output_dir = File.dirname(output_file)
-    Dir.mkdir(output_dir) unless Dir.exist?(output_dir)
+    FileUtils.mkdir_p(File.dirname(output_file))
 
     cmd = build_ffmpeg_command(input_file, output_file, segment_file)
 
-    puts "実行コマンド: #{cmd}" unless batch_mode
+    puts "Running command: #{cmd.shelljoin}" unless batch_mode
     puts
 
-    system(cmd)
+    system(*cmd)
     exit_code = $?.exitstatus
 
     if exit_code == 0
-      puts "変換完了: #{output_file}"
+      puts "Conversion complete: #{output_file}"
     else
-      error_msg = "ffmpegの実行に失敗しました (終了コード: #{exit_code})"
+      error_msg = "ffmpeg failed (exit code: #{exit_code})"
       if batch_mode
         raise error_msg
       else
-        puts "エラー: #{error_msg}"
+        puts "Error: #{error_msg}"
         exit exit_code
       end
     end
@@ -197,7 +201,7 @@ class HLSConverter
       File.join(output_dir, @options[:segment_filename])
     else
       output_dir = File.dirname(output_file)
-      basename = File.basename(output_file, '.m3u8')
+      basename = File.basename(output_file, '.m3u8').tr('%', '_')
       File.join(output_dir, "#{basename}%03d.ts")
     end
   end
@@ -205,24 +209,19 @@ class HLSConverter
   def build_ffmpeg_command(input_file, output_file, segment_file)
     [
       'ffmpeg',
-      '-i', quote_path(input_file),
+      '-i', input_file,
       '-c:v', @options[:video_codec],
       '-c:a', @options[:audio_codec],
       '-f', 'hls',
       '-hls_time', @options[:hls_time].to_s,
       '-hls_playlist_type', @options[:playlist_type],
-      '-hls_segment_filename', quote_path(segment_file),
-      quote_path(output_file)
-    ].join(' ')
-  end
-
-  def quote_path(path)
-    return path unless path.include?(' ')
-    "\"#{path}\""
+      '-hls_segment_filename', segment_file,
+      output_file
+    ]
   end
 end
 
-# メイン処理
+# Main entry point
 if __FILE__ == $PROGRAM_NAME
   converter = HLSConverter.new
   converter.run(ARGV)

@@ -1,103 +1,109 @@
 # homebrew-hls
 
-HLS形式への動画変換ツール
+A command-line tool for converting videos to HLS format
 
-## インストール
+## Installation
 
 ```bash
 brew tap kract/hls
 brew install hls
 ```
 
-## 使い方
+## Usage
 
-### 基本的な使い方
+### Basic usage
 
 ```bash
 hls input.mp4
 ```
 
-これにより、`input.m3u8` と `input000.ts`、`input001.ts`... といったセグメントファイルが生成されます。
+This generates `input.m3u8` along with segment files such as `input000.ts`, `input001.ts`, and so on.
 
-### オプション
+### Options
 
 ```
-使用方法: hls [オプション] 入力ファイル/ディレクトリ
+Usage: hls [options] INPUT_FILE_OR_DIRECTORY
 
-オプション:
-  -o, --output OUTPUT              出力するm3u8ファイル名 (デフォルト: 入力ファイル名.m3u8)
-  -d, --output-dir DIR             出力先ディレクトリ (バッチ処理時)
-  -b, --batch                      同一ディレクトリ内の動画ファイルを一括処理
-  -r, --recursive                  サブディレクトリも再帰的に処理 (-bと併用)
-  -t, --hls-time SECONDS           セグメントの長さ (秒) (デフォルト: 1)
-  -p, --playlist-type TYPE         プレイリストタイプ (vod/event) (デフォルト: vod)
-  -s, --segment-filename PATTERN   セグメントファイル名のパターン (例: segment%03d.ts)
-  -v, --video-codec CODEC          ビデオコーデック (デフォルト: copy)
-  -a, --audio-codec CODEC          オーディオコーデック (デフォルト: copy)
-  -h, --help                       このヘルプを表示
+Options:
+  -o, --output OUTPUT              Output m3u8 filename (default: <input name>.m3u8)
+  -d, --output-dir DIR             Output directory (for batch processing)
+  -b, --batch                      Process all video files in the same directory as the input file
+  -r, --recursive                  Also process subdirectories recursively (for batch processing)
+  -t, --hls-time SECONDS           Segment length in seconds (default: 1)
+  -p, --playlist-type TYPE         Playlist type (vod/event) (default: vod)
+  -s, --segment-filename PATTERN   Segment filename pattern (e.g. segment%03d.ts)
+  -v, --video-codec CODEC          Video codec (default: copy)
+  -a, --audio-codec CODEC          Audio codec (default: copy)
+  -h, --help                       Show this help
 ```
 
-### 使用例
+### Examples
 
-#### 出力ファイル名を指定
+#### Specify the output filename
 
 ```bash
 hls -o output.m3u8 input.mp4
 ```
 
-#### セグメントの長さを変更
+#### Change the segment length
 
 ```bash
 hls -t 10 input.mp4
 ```
 
-#### セグメントファイル名のパターンを指定
+#### Specify the segment filename pattern
 
 ```bash
 hls -s "segment%03d.ts" -o playlist.m3u8 input.mp4
 ```
 
-#### ビデオコーデックを指定
+#### Specify the video and audio codecs
 
 ```bash
 hls -v libx264 -a aac input.mp4
 ```
 
-#### すべてのオプションを組み合わせた例
+#### Combine multiple options
 
 ```bash
 hls -o output.m3u8 -t 5 -p vod -s "video%03d.ts" -v libx264 -a aac input.mp4
 ```
 
-### 一括処理
+### Batch processing
 
-#### ディレクトリ内の全動画ファイルを一括変換
+#### Convert all video files in a directory
 
 ```bash
 hls /path/to/videos
 ```
 
-ディレクトリパスを指定すると、そのディレクトリ内の動画ファイル（.mp4, .mov, .avi, .mkv, .flv, .wmv, .webm, .m4v）を自動的に検出して一括変換します。
+When given a directory path, `hls` automatically detects and converts all video files in it (.mp4, .mov, .avi, .mkv, .flv, .wmv, .webm, .m4v).
 
-#### サブディレクトリも含めて再帰的に処理
+#### Convert all video files in the same directory as a file
+
+```bash
+hls -b /path/to/videos/input.mp4
+```
+
+#### Process subdirectories recursively
 
 ```bash
 hls -r /path/to/videos
 ```
 
-#### 出力先ディレクトリを指定
+#### Specify the output directory
 
 ```bash
 hls -d /path/to/output /path/to/videos
 ```
 
-#### 一括処理でオプションを指定
+#### Use options with batch processing
 
 ```bash
 hls -r -t 10 -v libx264 -a aac /path/to/videos
 ```
 
-## 対応動画形式
+## Supported video formats
 
 - .mp4
 - .mov
@@ -108,6 +114,6 @@ hls -r -t 10 -v libx264 -a aac /path/to/videos
 - .webm
 - .m4v
 
-## 必要なソフトウェア
+## Requirements
 
 - ffmpeg
